@@ -1,0 +1,573 @@
+
+// @version=6
+indicator("📊STOCK_RS_SUPERTREND_RSI", shorttitle="📊 TREND_VOLUME TABLE 11 JUL 26", overlay=true, max_labels_count=500)
+// 27-4-26 : 1410
+// === USER INPUTS ===
+useDateBasedRS = input.bool(true, title="Use Date for RS Calculation?")
+startDate = input.time(timestamp("2024-09-27 01:00 +0530"), "RS Start Date")
+barsAgo = input.int(55, title="Candle Lookback", minval=1)
+
+sectorSymbol = input.symbol("NSE:NIFTYMIDSML400", title="NIFTYMIDSML400 Symbol")
+niftySymbol = input.symbol("NSE:CNX100", title="NIFTY100 Symbol")
+
+atrPeriod = input.int(10, "Supertrend ATR Period")
+factor = input.float(3.0, "Supertrend Factor")
+rsiPeriod = input.int(14, "RSI Period")
+
+// === EMA ===
+ema10_d  = request.security(syminfo.tickerid,"D",ta.ema(close,10))
+ema21_d  = request.security(syminfo.tickerid,"D",ta.ema(close,21))
+ema55_d  = request.security(syminfo.tickerid,"D",ta.ema(close,55))
+ema200_d = request.security(syminfo.tickerid,"D",ta.ema(close,200))
+
+// === WEEKLY EMA BUY FILTER ===
+ema10_w = request.security(syminfo.tickerid,"W",ta.ema(close,10))
+ema40_w = request.security(syminfo.tickerid,"W",ta.ema(close,40))
+
+weeklyBuyText = ema10_w < ema40_w ? "NO BUY" : "BUY"
+weeklyBuyColor = ema10_w < ema40_w ? color.red : color.green
+
+// === PRICE SERIES ===
+stock  = request.security(syminfo.tickerid,timeframe.period,close)
+nifty  = request.security(niftySymbol,timeframe.period,close)
+sector = request.security(sectorSymbol,timeframe.period,close)
+
+// === RS BASE ===
+var float baseStock  = na
+var float baseNifty  = na
+var float baseSector = na
+
+if useDateBasedRS
+    if na(baseStock) and time >= startDate
+        baseStock  := stock
+        baseNifty  := nifty
+        baseSector := sector
+else
+    baseStock  := stock[barsAgo]
+    baseNifty  := nifty[barsAgo]
+    baseSector := sector[barsAgo]
+
+// === RS ===
+stockChange = baseStock != 0 ? stock/baseStock - 1 : na
+rs_nifty  = (stock/baseStock)/(nifty/baseNifty)-1
+rs_sector = (stock/baseStock)/(sector/baseSector)-1
+
+stockColor = stockChange >= 0 ? color.green : color.red
+rsNiftyColor = rs_nifty >= 0 ? color.green : color.red
+rsSectorColor = rs_sector >= 0 ? color.green : color.red
+
+// === RSI ===
+rsiValue   = request.security(syminfo.tickerid,"D",ta.rsi(close,rsiPeriod))
+rsiWeekly  = request.security(syminfo.tickerid,"W",ta.rsi(close,rsiPeriod))
+rsiMonthly = request.security(syminfo.tickerid,"M",ta.rsi(close,rsiPeriod))
+
+rsiColor = rsiValue >= 50 ? color.green : color.red
+
+
+ // === ADX + DMI ===
+adxLen = 14
+diLen  = 14
+
+[plusDI, minusDI, adxValue] = ta.dmi(diLen, adxLen)
+
+// =========================
+// DMI DIRECTION
+// =========================
+
+diBull = plusDI > minusDI
+diBear = minusDI > plusDI
+diNeutral = plusDI == minusDI
+
+dmiText =
+     diBull ? "POSITIVE" :
+     diBear ? "NEGATIVE" :
+     "NEUTRAL"
+
+// =========================
+// ADX MOMENTUM
+// =========================
+
+adxRising =
+     adxValue > adxValue[3] and
+     adxValue > adxValue[1]
+
+slopeText = adxRising ? "↑" : "↓"
+
+// =========================
+// ADX STRENGTH
+// =========================
+
+adxStrength =
+     adxValue >= 25 ? "STRONG" :
+     adxValue >= 20 ? "MODERATE" :
+     adxValue >= 15 ? "WEAK" :
+     "VERY WEAK"
+
+// =========================
+// COMBINED DASHBOARD TEXT
+// =========================
+
+adxDiText =
+     str.tostring(adxValue, "#.0") + " " +
+     slopeText + " " +
+     dmiText
+
+// =========================
+// ADX + DMI BACKGROUND COLOR
+// =========================
+
+adxDiColor =
+     adxValue > 21 and plusDI > minusDI ? color.green :
+     adxValue < 21 and plusDI > minusDI ? color.gray :
+     adxValue > 21 and plusDI < minusDI ? color.red :
+     color.gray
+
+
+// === Supertrend ===
+[supertrendValue, _supertrendDir] = ta.supertrend(factor, atrPeriod)
+supertrendUpTrend = stock > supertrendValue
+
+pullbackPct = math.abs(stock - supertrendValue) / supertrendValue * 100
+isPullback = pullbackPct <= 3
+
+supertrendBgColor = color.gray
+supertrendTextColor = color.white
+
+if isPullback
+    if supertrendUpTrend
+        supertrendBgColor := color.new(color.green,70)
+    else
+        supertrendBgColor := color.new(color.red,70)
+    supertrendTextColor := color.blue
+else
+    if supertrendUpTrend
+        supertrendBgColor := color.green
+    else
+        supertrendBgColor := color.red
+
+// === TREND STRUCTURE LOGIC ===
+
+// EMA slopes
+slope21Up  = ema21_d > ema21_d[5]
+slope55Up  = ema55_d > ema55_d[5]
+slope200Up = ema200_d > ema200_d[5]
+
+// Perfect bullish structure
+trendBull =
+     close > ema21_d and
+     ema21_d > ema55_d and
+     ema55_d > ema200_d and
+     slope21Up and slope55Up and slope200Up
+
+
+// Mild pullback (lost 10 EMA but holding near 21 EMA)
+trendPullback21 =
+     close < ema10_d and
+     close >= ema21_d and
+     ema21_d > ema55_d and
+     ema55_d > ema200_d
+
+
+// Deep pullback (lost 10 and 21 but holding 55 EMA)
+trendPullback55 =
+     close < ema10_d and
+     close < ema21_d and
+     close >= ema55_d and
+     ema21_d > ema55_d and
+     ema55_d > ema200_d
+
+
+// Early strong trend
+trendStrong =
+     close > ema21_d and
+     ema21_d > ema55_d and
+     close > ema200_d and
+     ema55_d <= ema200_d
+
+
+// Recovery above 200 EMA
+trendAbove200 =
+     close > ema200_d and
+     not trendBull and
+     not trendStrong and
+     not trendPullback21 and
+     not trendPullback55
+
+
+// Weak trend
+trendWeak = close <= ema200_d
+
+
+// === TREND LABEL ===
+trendText =
+     trendBull ? "BULL" :
+     trendPullback21 ? "PB 21" :
+     trendPullback55 ? "PB 55" :
+     trendStrong ? "STRONG" :
+     trendAbove200 ? "ABV 200" :
+     "WEAK"
+
+
+// === TREND COLOR ===
+trendColor =
+     trendBull ? color.green :
+     trendPullback21 ? color.rgb(240, 11, 225, 25) :
+     trendPullback55 ? color.rgb(255,165,0) :
+     trendStrong ? color.lime :
+     trendAbove200 ? color.rgb(255, 68, 0) :
+     color.rgb(138,11,11)
+
+// === RVOL ===
+rvolLength = input.int(21,"RVOL Lookback")
+avgVolRvol = ta.sma(volume,rvolLength)
+rvol = avgVolRvol != 0 ? volume/avgVolRvol*100 : na
+rvolColor = rvol >= 100 ? color.green : color.red
+
+// === EMA DIST ===
+dist10 = (close/ema10_d-1)*100
+dist21 = (close/ema21_d-1)*100
+dist55 = (close/ema55_d-1)*100
+
+dist10Color =
+     dist10 > 6 ? color.rgb(192, 35, 35) :
+     close < ema10_d ? color.rgb(223, 9, 9) :
+     color.green
+dist21Color = close < ema21_d ? color.rgb(209, 24, 24) : color.new(#27d22d,0)
+dist55Color = close < ema55_d ? color.rgb(141, 7, 7) : color.new(#1b701e,0)
+
+// === IMPROVED INSTITUTIONAL ACCUMULATION ===
+
+lookbackAccum = 55
+volAvg21 = ta.sma(volume,21)
+
+barRange = math.max(high - low, syminfo.mintick)
+
+priceAdvance = close > close[1]
+
+strongClose = close >= (high - barRange * 0.25)
+
+volumeExpansion = volume > volAvg21 * 1.2
+
+gapLarge = math.abs(open - close[1]) / close[1] > 0.03
+minVolume = volume >= 500000
+priceGain4 = (close / close[1] - 1) >= 0.04
+
+volUpRising =
+     priceAdvance and
+     strongClose and
+     volumeExpansion and
+     not gapLarge and
+     minVolume and
+     priceGain4
+
+pullback = close < close[1]
+volDownDecline = pullback and volume < volAvg21 * 0.5
+
+// Distribution day
+distribution =
+     (close / close[1] - 1) <= -0.04 and
+     volume > volAvg21
+
+countUpVol = math.sum(volUpRising ? 1 : 0, lookbackAccum)
+countPullbackVol = math.sum(volDownDecline ? 1 : 0, lookbackAccum)
+countDistribution = math.sum(distribution ? 1 : 0, lookbackAccum)
+
+accumText =
+     str.tostring(countUpVol) + " / " +
+     str.tostring(countPullbackVol) + " / " +
+     str.tostring(countDistribution)
+
+accumColor = countUpVol >= countPullbackVol ? color.green : color.red
+
+// =====================================================
+// === MOTHER CANDLE INSIDE BAR (WITH COLOR) ===
+// =====================================================
+
+var float motherHigh = na
+var float motherLow  = na
+var int insideCount = 0
+
+// Initialize first mother candle
+if na(motherHigh)
+    motherHigh := high
+    motherLow  := low
+    insideCount := 0
+
+// Check containment
+isInside = high <= motherHigh and low >= motherLow
+
+// Logic
+if isInside
+    // Skip mother candle itself
+    if not (high == motherHigh and low == motherLow)
+        insideCount += 1
+else
+    // Break → new mother candle
+    motherHigh := high
+    motherLow  := low
+    insideCount := 0
+
+// =====================================================
+// 🎨 COLOR INSIDE BARS WHITE
+// =====================================================
+
+isInsideNow = high <= motherHigh and low >= motherLow and not (high == motherHigh and low == motherLow)
+
+barcolor(isInsideNow ? color.white : na)
+
+// OPTIONAL: keep triangles if you want
+plotshape(insideCount > 0 and insideCount <= 5,
+     style=shape.triangledown,
+     location=location.abovebar)
+
+// =====================================================
+// === DAILY ONLY GREEN DOT LOGIC ===
+// =====================================================
+
+// Check if current chart is Daily
+isDailyTF = timeframe.isdaily
+
+// ===== GREEN DOT LOGIC =====
+
+// 21-day average volume
+dot_avgVol21 = ta.sma(volume, 21)
+
+// Minimum volume
+dot_minVol = volume >= 500000
+
+// Price closes at least 5% above the open
+dot_priceMove = (close - open) / open >= 0.05
+
+// Volume above 21-day average
+dot_highVol = volume > dot_avgVol21
+
+// Close in top 25% of day's range
+dot_barRange = math.max(high - low, syminfo.mintick)
+dot_closeNearHigh = close >= high - dot_barRange * 0.25
+
+// Final condition
+greenDot =
+     dot_minVol and
+     dot_priceMove and
+     dot_highVol and
+     dot_closeNearHigh
+
+// ===== PLOT ONLY ON DAILY =====
+plotshape(isDailyTF and greenDot,
+     style=shape.circle,
+     location=location.abovebar,
+     color=color.green,
+     size=size.small,
+     title="Daily Green Dot")
+
+// =====================================================
+// 📊 DOT COUNT (ONLY DAILY)
+// =====================================================
+dotLookback = 55
+
+greenDotCount = math.sum((isDailyTF and greenDot) ? 1 : 0, dotLookback)
+
+dotText = "G:" + str.tostring(greenDotCount)
+dotColor = color.green
+
+//==============================
+// 52 WEEK CHANGE
+//==============================
+move52W = request.security(
+     syminfo.tickerid,
+     "W",
+     (close / close[52] - 1) * 100
+)
+
+// === DASHBOARD TABLE ===
+
+var table t = table.new(position.top_right,5,10,border_width=1)
+
+if barstate.islast
+
+    table.clear(t,0,0)
+
+    // ===== HEADERS =====
+    table.cell(t,0,0,"TREND",text_color=color.white,bgcolor=color.rgb(40,40,40))
+    table.cell(t,3,0,"VOLUME",text_color=color.white,bgcolor=color.rgb(40,40,40))
+
+    table.merge_cells(t,0,0,1,0)
+    table.merge_cells(t,3,0,4,0)
+
+
+    // ===== LEFT SIDE =====
+
+    table.cell(t,0,1,"STOCK",text_color=color.rgb(0,3,9),bgcolor=color.rgb(237,187,6))
+    table.cell(t,1,1,str.tostring(stockChange*100,"#.##")+"%",text_color=color.white,bgcolor=stockColor)
+
+    table.cell(t,0,2,"RS NIFTY100",text_color=color.white,bgcolor=color.rgb(4,40,172))
+    table.cell(t,1,2,str.tostring(rs_nifty*100,"#.##")+"%",text_color=color.white,bgcolor=rsNiftyColor)
+
+    table.cell(t,0,3,"RS MID400",text_color=color.white,bgcolor=color.rgb(36,92,234))
+    table.cell(t,1,3,str.tostring(rs_sector*100,"#.##")+"%",text_color=color.white,bgcolor=rsSectorColor)
+
+    table.cell(t,0,4,"RSI D",text_color=color.white,bgcolor=color.rgb(14,170,236))
+    table.cell(t,1,4,str.tostring(rsiValue,"#.##"),text_color=color.white,bgcolor=rsiColor)
+
+    table.cell(t,0,5,"RSI W",text_color=color.white,bgcolor=color.rgb(14,170,236))
+    table.cell(t,1,5,str.tostring(rsiWeekly,"#.##"),text_color=color.white,bgcolor=rsiWeekly>50?color.green:color.red)
+
+    table.cell(t,0,6,"RSI M",text_color=color.white,bgcolor=color.rgb(14,170,236))
+    table.cell(t,1,6,str.tostring(rsiMonthly,"#.##"),text_color=color.white,bgcolor=rsiMonthly>50?color.green:color.red)
+
+    table.cell(t,0,7,"ADX + DI",text_color=color.rgb(15, 14, 14),bgcolor=color.rgb(216, 209, 13))
+    table.cell(t,1,7,adxDiText,text_color=color.white,bgcolor=adxDiColor)
+
+    // ===== RIGHT SIDE =====
+
+    table.cell(t,3,1,"Dist 10 EMA",text_color=color.white,bgcolor=color.rgb(200, 44, 217))
+    table.cell(t,4,1,str.tostring(dist10,"#.##")+"%",text_color=color.white,bgcolor=dist10Color)
+
+    table.cell(t,3,2,"Dist 21 EMA",text_color=color.white,bgcolor=color.rgb(16, 110, 19))
+    table.cell(t,4,2,str.tostring(dist21,"#.##")+"%",text_color=color.white,bgcolor=dist21Color)
+
+    table.cell(t,3,3,"Dist 55 EMA",text_color=color.white,bgcolor=color.rgb(243, 150, 10))
+    table.cell(t,4,3,str.tostring(dist55,"#.##")+"%",text_color=color.white,bgcolor=dist55Color)
+
+    table.cell(t,3,4,"VOL DOTS 55",text_color=color.white,bgcolor=color.rgb(39, 196, 207))
+    table.cell(t,4,4,dotText,text_color=color.white,bgcolor=dotColor)
+
+    // REPLACED VOL ACCUM 55 WITH WEEKLY EMA BUY FILTER
+    table.cell(t,3,8,"10W vs 40W EMA",text_color=color.white,bgcolor=color.rgb(10, 10, 10))
+    table.cell(t,4,8,weeklyBuyText,text_color=color.white,bgcolor=weeklyBuyColor)
+
+    table.cell(t,3,6,"RVOL_21",text_color=color.white,bgcolor=color.rgb(242, 134, 10))
+    table.cell(t,4,6,str.tostring(rvol,"#.##")+"%",text_color=color.white,bgcolor=rvolColor)
+
+    table.cell(t,3,7,"TREND",text_color=color.white,bgcolor=#e815e1f2)
+    table.cell(t,4,7,trendText,text_color=color.white,bgcolor=trendColor)
+    table.cell(t,3,5,"52W MOVE",text_color=color.white,bgcolor=color.rgb(45,70,170))
+    table.cell(t,4,5,
+     str.tostring(move52W,"#.##")+"%",
+     text_color=color.white,
+     bgcolor=move52W >= 0 ? color.green : color.red)
+
+// === VOLUME SPIKE HIGHLIGHT ===
+volSpikeLookback = 55
+avgVolSpike = ta.sma(volume,volSpikeLookback)
+
+volRatio = volume/avgVolSpike
+priceChgPct = (close-open)/open*100
+
+isBigGreen = volRatio>=2 and priceChgPct>=2.5
+isBigRed   = volRatio>=2 and priceChgPct<=-2.5
+
+bgcolor(isBigGreen?color.new(color.green,93):isBigRed?color.new(color.red,93):na)
+
+// === VOLUME SPIKE LABEL ===
+avgVol = ta.sma(volume,55)
+volMult = volume/avgVol
+
+if volMult >= 3
+    label.new(
+        bar_index,
+        high + syminfo.mintick * 20,
+        str.tostring(math.round(volMult)) + "X",
+        style = label.style_none,
+        textcolor = color.black,
+        size = size.normal
+    )
+
+// =====================================================
+// === ATR EXTENSION FROM 55 EMA (ASYMMETRIC EXTREME) ===
+// =====================================================
+
+// --- CALC ---
+atrValue_ext = ta.atr(atrPeriod)
+atrExt55_ext = atrValue_ext != 0 ? (close - ema55_d) / atrValue_ext : 0
+
+// --- COLOR LOGIC ---
+atrExtColor_ext =
+     atrExt55_ext >= 5    ? color.rgb(139, 0, 0) :
+     atrExt55_ext <= -5   ? color.rgb(0, 120, 0) :
+     atrExt55_ext >= 3    ? color.orange :
+     atrExt55_ext >= 0    ? color.green :
+                           color.red
+
+// --- PATCH TABLE ---
+if barstate.islast
+    table.cell(t,0,8,"ATR EXT 55",text_color=color.white,bgcolor=color.rgb(120, 60, 200))
+    table.cell(t,1,8,str.tostring(atrExt55_ext,"#.##"),text_color=color.white,bgcolor=atrExtColor_ext)
+
+
+//=====================================================
+// PREVIOUS MONTH HIGH & LOW
+//=====================================================
+
+// Previous completed month's values
+prevMonthHigh = request.security(
+     syminfo.tickerid,
+     "M",
+     high[1],
+     lookahead = barmerge.lookahead_on,
+     gaps = barmerge.gaps_off)
+
+prevMonthLow = request.security(
+     syminfo.tickerid,
+     "M",
+     low[1],
+     lookahead = barmerge.lookahead_on,
+     gaps = barmerge.gaps_off)
+
+prevMonthTime = request.security(
+     syminfo.tickerid,
+     "M",
+     time[1],
+     lookahead = barmerge.lookahead_on,
+     gaps = barmerge.gaps_off)
+
+isNewMonth = ta.change(time("M")) != 0
+
+var line prevMonthHighLine = na
+var line prevMonthLowLine  = na
+
+if na(prevMonthHighLine)
+    prevMonthHighLine := line.new(
+         x1 = prevMonthTime,
+         y1 = prevMonthHigh,
+         x2 = time,
+         y2 = prevMonthHigh,
+         xloc = xloc.bar_time,
+         extend = extend.right,
+         color = color.rgb(50,220,56),
+         width = 3,
+         style = line.style_dashed)
+
+if na(prevMonthLowLine)
+    prevMonthLowLine := line.new(
+         x1 = prevMonthTime,
+         y1 = prevMonthLow,
+         x2 = time,
+         y2 = prevMonthLow,
+         xloc = xloc.bar_time,
+         extend = extend.right,
+         color = color.rgb(150,31,31),
+         width = 3,
+         style = line.style_dashed)
+
+if isNewMonth
+    line.set_xy1(prevMonthHighLine, prevMonthTime, prevMonthHigh)
+    line.set_xy2(prevMonthHighLine, time, prevMonthHigh)
+
+    line.set_xy1(prevMonthLowLine, prevMonthTime, prevMonthLow)
+    line.set_xy2(prevMonthLowLine, time, prevMonthLow)
+
+
+plot(
+     prevMonthHigh,
+     title="PM High",
+     color=color.new(color.green, 100),
+     trackprice=true,
+     show_last=1)
+
+plot(
+     prevMonthLow,
+     title="PM Low",
+     color=color.new(color.red, 100),
+     trackprice=true,
+     show_last=1)
