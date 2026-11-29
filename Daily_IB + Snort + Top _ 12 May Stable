@@ -1,0 +1,389 @@
+//@version=6
+indicator("Daily_IB + Snort + Top _12 May Stable ", overlay=true)
+
+// === INPUTS ===
+useTFfilter   = input.bool(true, "Restrict to Daily / 75min")
+ema10_length  = input.int(10, "EMA 10 Length")
+ema21_length  = input.int(21, "EMA 21 Length")
+ema55_length  = input.int(55, "EMA 55 Length")
+//ema100_length = input.int(100, "EMA 100 Length")
+ema200_length = input.int(200, "EMA 200 Length")
+
+showSnortDots = input.bool(true, "Show Snort Dots")
+athLookback   = input.int(1000, "ATH Lookback")
+snortVolMult  = input.float(2.0, "Snort Volume Multiplier")
+volatilityLen = input.int(14, "ATR Length")
+
+atrTopMult = input.float(1.5, "ATR Multiplier for Potential Top", step=0.1)
+emaExtensionPct = input.float(0.05, "EMA10 Extension %", step=0.01)
+atrClimaxMult   = input.float(1.3, "ATR Spike Multiplier", step=0.1)
+
+
+
+ // === SUPERTREND SETTINGS (ADDED - INDEPENDENT) ===
+showST       = input.bool(true, "Show Supertrend", group="Supertrend")
+stPeriod     = input.int(10, "Supertrend ATR Period", minval=1, group="Supertrend")
+stMultiplier = input.float(3.0, "Supertrend Factor", minval=0.1, step=0.1, group="Supertrend")
+
+// === FILTER ===
+showIndicator = not useTFfilter or timeframe.isdaily
+
+// === EMAs ===
+ema10  = ta.ema(close, ema10_length)
+ema21  = ta.ema(close, ema21_length)
+ema55  = ta.ema(close, ema55_length)
+//ema100 = ta.ema(close, ema100_length)
+ema200 = ta.ema(close, ema200_length)
+// === STRONG BULLISH EMA STACK (FOR TOP DETECTION) ===
+bullStack =
+     ema10 > ema21 and
+     ema21 > ema55 and
+     ema55 > ema200
+
+// === MACRO FILTER ===
+emaBelow200 =
+     ema10 < ema200 and
+     ema21 < ema200 and
+     ema55 < ema200
+
+// === STRUCTURE FILTER ===
+bearStructure =
+     (ema10 < ema21 and ema21 < ema55) or
+     (ema10 < ema21 and close < ema55)
+
+// === 🟠 TRANSITION CONDITION ===
+priceBelow200_but_EMAsAbove =
+     close < ema200 and
+     ema10 > ema200 and
+     ema21 > ema200 and
+     ema55 > ema200
+
+// === RECENT WINDOW CONTROL ===
+lookback = 21
+recentZone = bar_index >= (last_bar_index - lookback)
+
+// =========================
+// 🔴 BEAR STATE (UNCHANGED)
+// =========================
+bearTrend =
+     ema10 < ema21 and
+     ema21 < ema55 and
+     ema10 < ema200 and
+     ema55 < ema200
+
+priceBelowEMA =
+     close < ema10 or
+     close < ema21 or
+     close < ema55 or 
+     close < ema200
+
+bearState = bearTrend or priceBelowEMA
+
+// =========================
+// ⚪ WHITE STATE
+// =========================
+emaBullShift =
+     ema10 > ema21 or
+     ema21 >= ema55
+
+priceAboveEMA =
+     close > ema10 and
+     close > ema21
+
+whiteCondition = emaBullShift and priceAboveEMA
+whiteTrigger = whiteCondition
+
+// =========================
+// 🟡 EARLY REVERSAL
+// =========================
+earlyReclaim =
+     close > ema10 and
+     close[1] < ema10 and
+     close > ema21
+
+bullishCandle =
+     close > open and
+     close >= high - (high - low) * 0.5
+
+followThrough =
+     close > close[1]
+
+volValid =
+     volume > ta.sma(volume, 21)
+
+lowRejection =
+     (close - low) > (high - close)
+
+sustainedBear =
+     ta.barssince(not bearState) > 2
+
+macroBear =
+     close < ema55
+
+earlyReversal =
+     earlyReclaim and
+     bullishCandle and
+     followThrough and
+     volValid and
+     lowRejection and
+     sustainedBear and
+     macroBear
+
+// =========================
+// 🎨 BACKGROUND (ONLY PINK REMOVED)
+// =========================
+bgcolor(
+     showIndicator and recentZone ?
+         ((emaBelow200 and bearStructure) ? color.new(color.red, 85) :
+          (priceBelow200_but_EMAsAbove ? color.new(color.orange, 80) :
+          whiteTrigger ? color.new(color.white, 80) :
+          na))
+     : na
+)
+
+// =========================
+// VISUALS
+// =========================
+plotshape(
+     showIndicator and earlyReversal,
+     location=location.belowbar,
+     style=shape.triangleup,
+     size=size.small,
+     color=color.rgb(59, 255, 75)
+)
+
+// =========================
+// REMAINING LOGIC (UNCHANGED)
+// =========================
+candleRange = high - low
+body  = math.abs(close - open)
+avgVol21 = ta.sma(volume, 21)
+atr = ta.atr(volatilityLen)
+
+trendBull = close > ema55
+trendBear = close < ema55
+
+isInside = high < high[1] and low > low[1]
+isExtendedInside = isInside or (isInside[1] and high < high[2] and low > low[2])
+
+top30    = high - (candleRange * 0.30)
+bottom30 = low + (candleRange * 0.30)
+volStrength = volume / avgVol21
+isLargeBody = body >= 0.7 * candleRange
+
+isBullSnort =
+     close > open and close >= top30 and
+     volStrength >= snortVolMult and
+     candleRange > atr * 0.8 and
+     isLargeBody and trendBull
+
+isBearSnort =
+     close < open and close <= bottom30 and
+     volStrength >= snortVolMult and
+     candleRange > atr * 0.8 and
+     isLargeBody and trendBear
+
+// =========================
+// TOP LOGIC
+// =========================
+prevBody  = close[1] - open[1]
+prevRange = high[1] - low[1]
+
+prevAtrExpansion = prevRange > atr[1] * atrTopMult
+
+prevStrongBull =
+     close[1] > open[1] and
+     prevBody > 0.7 * prevRange and
+     volume[1] > avgVol21 and
+     prevAtrExpansion
+
+currBody = body
+currRange = candleRange
+bodyCenter = (math.max(close, open) + math.min(close, open)) / 2
+
+isSmallRange = currBody < 0.30 * prevRange
+bodyNotLowThird = bodyCenter > (low + currRange * 0.30)
+
+volCondition = volume > avgVol21 and volume >= volume[1]
+
+allTimeHigh = ta.highest(high, athLookback)
+nearHigh = high >= 0.85 * allTimeHigh
+
+isPotentialTop =
+     prevStrongBull and
+     isSmallRange and
+     volCondition and
+     nearHigh and
+     bodyNotLowThird
+
+strongBull = close > open and body > 0.6 * candleRange
+twoBarRun = strongBull and strongBull[1]
+threeBarRun = strongBull and strongBull[1] and strongBull[2]
+momentumRun = (close - close[2]) > atr * 1.8
+
+verticalRun = twoBarRun or threeBarRun or momentumRun
+
+atrAvg = ta.sma(atr, 20)
+atrSpike = atr > atrAvg * atrClimaxMult
+
+// =====================================================
+// === EMA10 EXTENSION (IMPROVED)
+// =====================================================
+
+// Measure extension using HIGH (captures wick exhaustion)
+emaDistHigh = (high - ema10) / ema10
+
+// Optional: also track close-based extension
+emaDistClose = (close - ema10) / ema10
+
+// Final extension condition (more robust)
+isExtended =
+     emaDistHigh > emaExtensionPct and
+     emaDistClose > emaExtensionPct * 0.8
+
+acceleration = (close - close[3]) > atr * 2
+weakCandle = body < candleRange * 0.4
+
+isClimacticTop =
+     verticalRun and atrSpike and isExtended and acceleration and nearHigh
+
+isConfirmedClimacticTop = isClimacticTop and weakCandle
+
+climaxCandle =
+     close[2] > open[2] and
+     (close[2] - open[2]) > 0.6 * (high[2] - low[2]) and
+     volume[2] > avgVol21 and
+     (high[2] - low[2]) > atr[2] * 1.2
+
+body2 = math.abs(close[1] - open[1])
+range2 = high[1] - low[1]
+upperWick2 = high[1] - math.max(close[1], open[1])
+
+pinBar =
+     body2 < range2 * 0.4 and
+     upperWick2 > body2 * 1.5
+
+confirmation =
+     close < math.min(close[1], open[1])
+
+// =====================================================
+// === FLEXIBLE CLIMAX REVERSAL (IMPROVED)
+// =====================================================
+
+// Core: strong prior candle
+coreClimax = climaxCandle
+
+// Weakness signals (any of these)
+weakness1 = close < open                          // red candle
+weakness2 = close < close[1]                      // loss of momentum
+weakness3 = (high - close) > (close - open)       // upper wick rejection
+weakness4 = close < (high + low)/2                // weak close position
+
+weaknessScore =
+     (weakness1 ? 1 : 0) +
+     (weakness2 ? 1 : 0) +
+     (weakness3 ? 1 : 0) +
+     (weakness4 ? 1 : 0)
+
+// Optional context (soft filter)
+contextOK = nearHigh 
+
+// Final flexible condition
+isClimaxReversal =
+     coreClimax and
+     weaknessScore >= 2 and
+     contextOK
+
+// =====================================================
+// === FOLLOW-THROUGH FAILURE FILTER ===
+// =====================================================
+
+// Detect strong bullish reference candle
+refStrong =
+     close[1] > open[1] and
+     (close[1] - open[1]) > 0.6 * (high[1] - low[1]) and
+     volume[1] > avgVol21
+
+// Failure in next 1–2 candles
+failFollowThrough =
+     (
+         (close < open and close < high[1]) or
+         (close[1] < open[1] and close[1] < high[2])
+     )
+
+priceExtendedStack =
+     close > ema10 and
+     (high - ema10) / ema10 > emaExtensionPct
+
+isTop =
+     (
+         isPotentialTop or
+         isConfirmedClimacticTop or
+         isClimaxReversal
+     )
+     and failFollowThrough
+     and bullStack
+
+barCol =
+     isClimaxReversal ? color.rgb(82, 255, 246) :
+     isTop ? color.rgb(119, 11, 11) :
+     isBullSnort ? color.yellow :
+     isBearSnort ? color.rgb(212, 0, 255) :
+     isExtendedInside ? color.white :
+     na
+
+barcolor(showIndicator ? barCol : na)
+
+// =========================
+// DOTS
+// =========================
+plotshape(showIndicator and showSnortDots and isBullSnort,
+     location=location.abovebar,
+     style=shape.circle,
+     size=size.tiny,
+     color=color.green)
+
+plotshape(showIndicator and showSnortDots and isBearSnort,
+     location=location.belowbar,
+     style=shape.circle,
+     size=size.tiny,
+     color=color.red)
+
+plotshape(showIndicator and isTop,
+     location=location.abovebar,
+     style=shape.circle,
+     size=size.small,
+     color=color.rgb(137,5,5))
+
+// =========================
+// EMAs
+// =========================
+plot(showIndicator ? ema10  : na, color=color.rgb(193, 40, 220), linewidth=2)
+plot(showIndicator ? ema21  : na, color=color.rgb(26, 152, 30), linewidth=2)
+plot(showIndicator ? ema55  : na, color=color.rgb(237, 146, 11), linewidth=2)
+plot(showIndicator ? ema200 : na, color=color.rgb(123, 16, 16), linewidth=3)
+
+
+ // =====================================================
+// SUPERTREND (ADDED - VISUAL ONLY)
+// =====================================================
+[stValue, stDirection] = ta.supertrend(stMultiplier, stPeriod)
+
+stBullish = stDirection < 0
+stBearish = stDirection > 0
+
+plot(
+     showIndicator and showST and stBullish ? stValue : na,
+     title="Supertrend Bullish",
+     color=color.green,
+     linewidth=2,
+     style=plot.style_linebr
+)
+
+plot(
+     showIndicator and showST and stBearish ? stValue : na,
+     title="Supertrend Bearish",
+     color=color.red,
+     linewidth=2,
+     style=plot.style_linebr
+)
