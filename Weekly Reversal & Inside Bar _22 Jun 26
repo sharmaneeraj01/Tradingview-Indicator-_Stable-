@@ -1,0 +1,251 @@
+//@version=6
+indicator("Weekly Reversal Swing HL", overlay=true)
+
+// === INPUTS ===
+showBreakout   = input(true, "Show Breakouts")
+showInsideBar  = input(true, "Show Inside Bars")
+showRejection  = input(true, "Show Rejections")
+showEMAs       = input(true, "Show EMAs")
+
+insideMaxBars  = input.int(5, "Max Inside Bar Length")
+atrLen         = input.int(14, "ATR Length")
+
+// === TIMEFRAME FLAGS ===
+isWeekly  = timeframe.isweekly
+isMonthly = timeframe.ismonthly
+
+// === WEEKLY DATA ===
+weeklyHigh   = request.security(syminfo.tickerid, "W", high)
+weeklyLow    = request.security(syminfo.tickerid, "W", low)
+weeklyClose  = request.security(syminfo.tickerid, "W", close)
+weeklyOpen   = request.security(syminfo.tickerid, "W", open)
+weeklyVolume = request.security(syminfo.tickerid, "W", volume)
+
+prevHigh = request.security(syminfo.tickerid, "W", high[1])
+prevLow  = request.security(syminfo.tickerid, "W", low[1])
+
+// === MONTHLY ===
+monthlyClose = request.security(syminfo.tickerid, "M", close)
+emaM21 = ta.ema(monthlyClose, 21)
+emaM55 = ta.ema(monthlyClose, 55)
+
+// === WEEKLY EMAs ===
+emaW10 = ta.ema(weeklyClose, 10)
+emaW30 = ta.ema(weeklyClose, 30)
+emaW40 = ta.ema(weeklyClose, 40)
+
+// === TREND ===
+trendBull = emaW10 > emaW30 and emaW30 > emaW40
+trendBear = emaW10 < emaW30 and emaW30 < emaW40
+
+// === ATR ===
+atrW = request.security(syminfo.tickerid, "W", ta.atr(atrLen))
+priceRange = weeklyHigh - weeklyLow
+validRange = priceRange > atrW
+
+// === BLACK CANDLE ===
+isBlackCandle = weeklyClose < emaW10 and weeklyClose < prevLow
+
+// =====================================================
+// ✅ FIXED INSIDE BAR ENGINE (ONLY CHANGE)
+// =====================================================
+var float motherHigh = na
+var float motherLow  = na
+var int insideCount  = 0
+
+// Detect inside vs previous candle
+isInside = weeklyHigh <= weeklyHigh[1] and weeklyLow >= weeklyLow[1]
+
+// Start structure ONLY on first inside bar
+if isInside and insideCount == 0 and not isBlackCandle
+    motherHigh := weeklyHigh[1]
+    motherLow  := weeklyLow[1]
+    insideCount := 1
+
+// Continue structure
+else if insideCount > 0
+    if weeklyHigh <= motherHigh and weeklyLow >= motherLow
+        insideCount += 1
+    else if weeklyHigh > motherHigh or weeklyLow < motherLow
+        motherHigh := na
+        motherLow  := na
+        insideCount := 0
+
+// Final condition
+isValidInside = insideCount > 0 and insideCount <= insideMaxBars
+validMother = not na(motherHigh)
+
+// === BREAKOUT ===
+body = math.abs(weeklyClose - weeklyOpen)
+barRange = priceRange
+
+closeNearHigh = weeklyClose > (weeklyHigh - barRange * 0.3)
+closeNearLow  = weeklyClose < (weeklyLow + barRange * 0.3)
+
+strongBody = body > barRange * 0.5
+
+volAvg = ta.sma(weeklyVolume, 10)
+highVolume = weeklyVolume > volAvg * 1.2
+
+bullBreakoutRaw = validMother and weeklyClose > motherHigh and closeNearHigh and strongBody and highVolume and validRange
+bearBreakoutRaw = validMother and weeklyClose < motherLow and closeNearLow and strongBody and highVolume and validRange
+
+bullBreakout = bullBreakoutRaw and weeklyClose > weeklyHigh[1]
+bearBreakout = bearBreakoutRaw and weeklyClose < weeklyLow[1]
+
+if bullBreakout or bearBreakout
+    motherHigh := na
+    motherLow  := na
+    insideCount := 0
+
+// === REJECTION ===
+upperWick = weeklyHigh - math.max(weeklyClose, weeklyOpen)
+lowerWick = math.min(weeklyClose, weeklyOpen) - weeklyLow
+
+bearRejection = weeklyHigh > prevHigh and upperWick > body * 1.5 and highVolume and trendBear
+bullRejection = weeklyLow < prevLow and lowerWick > body * 1.5 and highVolume and trendBull
+
+// === HTF ===
+htfBull = weeklyClose > emaM21 and trendBull
+htfBear = weeklyClose < emaM21 and trendBear
+
+// === SCORING ===
+bullScore = (
+    (bullBreakout ? 2 : 0) +
+    (isValidInside ? 1 : 0) +
+    (bullRejection ? 2 : 0) +
+    (htfBull ? 1 : 0)
+)
+
+bearScore = (
+    (bearBreakout ? 2 : 0) +
+    (isValidInside ? 1 : 0) +
+    (bearRejection ? 2 : 0) +
+    (htfBear ? 1 : 0)
+)
+
+validBull = bullScore >= 3
+validBear = bearScore >= 3
+
+// === BAR COLOR ===
+barCol =
+     isValidInside and showInsideBar ? color.white :
+     validBull and showBreakout ? color.lime :
+     validBear and showBreakout ? color.red :
+     bullRejection and showRejection ? color.green :
+     bearRejection and showRejection ? color.fuchsia :
+     na
+
+// =====================================================
+// ✅ BLACK REGIME (UNCHANGED)
+// =====================================================
+var bool inBlackRegime = false
+var float lastBlackHigh = na
+
+enterBlack = isBlackCandle
+
+// Use previous week high explicitly
+prevWeekHigh = prevHigh
+
+exitBlack = inBlackRegime and (
+     // If inside bar exists → break mother candle high
+     (insideCount > 0 and validMother and weeklyClose > motherHigh) or
+     
+     // If NO inside bar → break last week high
+     (insideCount == 0 and weeklyClose > prevWeekHigh)
+)
+
+
+if enterBlack
+    inBlackRegime := true
+    lastBlackHigh := weeklyHigh
+
+else if inBlackRegime
+    lastBlackHigh := math.max(lastBlackHigh, weeklyHigh)
+
+    if exitBlack
+        inBlackRegime := false
+        lastBlackHigh := na
+
+// === COLOR ===
+regimeColor = inBlackRegime ? color.rgb(1,7,22) : na
+
+finalColor =
+     (isValidInside and showInsideBar) ? color.white :
+     (inBlackRegime and not validBull) ? regimeColor :
+     barCol
+
+barcolor(isWeekly ? finalColor : na)
+
+/// =====================================================
+// ✅ SWING HIGH / LOW (RESTORED EXACTLY + HIDE OPTION)
+// =====================================================
+
+showSwingHL = input(true, "Show Swing High/Low")
+
+isSwingHigh = weeklyHigh[1] > weeklyHigh[2] and weeklyHigh[1] > weeklyHigh
+isSwingLow  = weeklyLow[1] < weeklyLow[2] and weeklyLow[1] < weeklyLow
+
+var float lastSwingHigh = na
+var float lastSwingLow  = na
+
+if isSwingHigh
+    lastSwingHigh := weeklyHigh[1]
+
+if isSwingLow
+    lastSwingLow := weeklyLow[1]
+
+var line swingHighLine = na
+var line swingLowLine  = na
+
+// Create Swing High Line
+if isSwingHigh and showSwingHL
+    if not na(swingHighLine)
+        line.delete(swingHighLine)
+
+    swingHighLine := line.new(
+         bar_index[1],
+         weeklyHigh[1],
+         bar_index,
+         weeklyHigh[1],
+         extend = extend.right,
+         color = color.red,
+         width = 2,
+         style = line.style_dashed
+    )
+
+// Create Swing Low Line
+if isSwingLow and showSwingHL
+    if not na(swingLowLine)
+        line.delete(swingLowLine)
+
+    swingLowLine := line.new(
+         bar_index[1],
+         weeklyLow[1],
+         bar_index,
+         weeklyLow[1],
+         extend = extend.right,
+         color = color.green,
+         width = 2,
+         style = line.style_dashed
+    )
+
+// Hide Existing Lines when toggle OFF
+if not showSwingHL
+    if not na(swingHighLine)
+        line.delete(swingHighLine)
+        swingHighLine := na
+
+    if not na(swingLowLine)
+        line.delete(swingLowLine)
+        swingLowLine := na
+
+// === EMAs ===
+plot(isWeekly and showEMAs ? emaW10 : na, color=color.rgb(24,121,27), linewidth=2)
+plot(isWeekly and showEMAs ? emaW30 : na, color=color.blue, linewidth=1)
+plot(isWeekly and showEMAs ? emaW40 : na, color=color.rgb(133,13,13), linewidth=2)
+
+plot(isMonthly ? emaM21 : na, color=color.rgb(242,152,17), linewidth=2)
+plot(isMonthly ? emaM55 : na, color=color.rgb(126,21,21), linewidth=2)
+
+
