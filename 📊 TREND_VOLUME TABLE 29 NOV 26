@@ -22,10 +22,10 @@ ema200_d = request.security(syminfo.tickerid,"D",ta.ema(close,200))
 
 // === WEEKLY EMA BUY FILTER ===
 ema10_w = request.security(syminfo.tickerid,"W",ta.ema(close,10))
-ema40_w = request.security(syminfo.tickerid,"W",ta.ema(close,40))
+ema20_w = request.security(syminfo.tickerid,"W",ta.ema(close,20))
 
-weeklyBuyText = ema10_w < ema40_w ? "NO BUY" : "BUY"
-weeklyBuyColor = ema10_w < ema40_w ? color.red : color.green
+weeklyBuyText = ema10_w < ema20_w ? "NO BUY" : "BUY"
+weeklyBuyColor = ema10_w < ema20_w ? color.red : color.green
 
 // === PRICE SERIES ===
 stock  = request.security(syminfo.tickerid,timeframe.period,close)
@@ -433,7 +433,7 @@ if barstate.islast
     table.cell(t,4,4,dotText,text_color=color.white,bgcolor=dotColor)
 
     // REPLACED VOL ACCUM 55 WITH WEEKLY EMA BUY FILTER
-    table.cell(t,3,8,"10W vs 40W EMA",text_color=color.white,bgcolor=color.rgb(10, 10, 10))
+    table.cell(t,3,8,"10W vs 20W EMA",text_color=color.white,bgcolor=color.rgb(10, 10, 10))
     table.cell(t,4,8,weeklyBuyText,text_color=color.white,bgcolor=weeklyBuyColor)
 
     table.cell(t,3,6,"RVOL_21",text_color=color.white,bgcolor=color.rgb(242, 134, 10))
