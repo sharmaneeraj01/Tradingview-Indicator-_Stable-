@@ -153,6 +153,11 @@ adxDiColor =
 [supertrendValue, _supertrendDir] = ta.supertrend(factor, atrPeriod)
 supertrendUpTrend = stock > supertrendValue
 
+// === SUPERTREND TABLE VALUES ===
+supertrendText = str.tostring(supertrendValue, format.mintick)
+
+supertrendColor = supertrendUpTrend ? color.green : color.red
+
 pullbackPct = math.abs(stock - supertrendValue) / supertrendValue * 100
 isPullback = pullbackPct <= 3
 
@@ -460,8 +465,8 @@ if barstate.islast
     table.cell(t,3,3,"Dist 55 EMA",text_color=color.white,bgcolor=color.rgb(243, 150, 10))
     table.cell(t,4,3,str.tostring(dist55,"#.##")+"%",text_color=color.white,bgcolor=dist55Color)
 
-    table.cell(t,3,4,"VOL DOTS 55",text_color=color.white,bgcolor=color.rgb(39, 196, 207))
-    table.cell(t,4,4,dotText,text_color=color.white,bgcolor=dotColor)
+    table.cell(t,3,4,"SUPER TREND",text_color=color.rgb(16, 1, 1),bgcolor=color.rgb(152, 197, 18))
+    table.cell(t,4,4,supertrendText,text_color=color.white,bgcolor=supertrendColor)
 
     // REPLACED VOL ACCUM 55 WITH WEEKLY EMA BUY FILTER
     table.cell(t,3,8,"10W vs 20W EMA",text_color=color.white,bgcolor=color.rgb(10, 10, 10))
