@@ -1,12 +1,12 @@
 //@version=6
-indicator("Daily_IB + Snort + Top _12 May Stable ", overlay=true)
+indicator("Daily_IB + Snort + Top _01 DEC 26 Stable ", overlay=true)
 
 // === INPUTS ===
 useTFfilter   = input.bool(true, "Restrict to Daily / 75min")
 ema10_length  = input.int(10, "EMA 10 Length")
 ema21_length  = input.int(21, "EMA 21 Length")
 ema55_length  = input.int(55, "EMA 55 Length")
-//ema100_length = input.int(100, "EMA 100 Length")
+ema100_length = input.int(100, "EMA 100 Length")
 ema200_length = input.int(200, "EMA 200 Length")
 
 showSnortDots = input.bool(true, "Show Snort Dots")
@@ -32,7 +32,7 @@ showIndicator = not useTFfilter or timeframe.isdaily
 ema10  = ta.ema(close, ema10_length)
 ema21  = ta.ema(close, ema21_length)
 ema55  = ta.ema(close, ema55_length)
-//ema100 = ta.ema(close, ema100_length)
+ema100 = ta.ema(close, ema100_length)
 ema200 = ta.ema(close, ema200_length)
 // === STRONG BULLISH EMA STACK (FOR TOP DETECTION) ===
 bullStack =
@@ -359,10 +359,10 @@ plotshape(showIndicator and isTop,
 // EMAs
 // =========================
 plot(showIndicator ? ema10  : na, color=color.rgb(193, 40, 220), linewidth=2)
-plot(showIndicator ? ema21  : na, color=color.rgb(26, 152, 30), linewidth=2)
-plot(showIndicator ? ema55  : na, color=color.rgb(237, 146, 11), linewidth=2)
-plot(showIndicator ? ema200 : na, color=color.rgb(123, 16, 16), linewidth=3)
-
+plot(showIndicator ? ema21  : na, color=color.rgb(26, 152, 30), linewidth=3)
+plot(showIndicator ? ema55  : na, color=color.rgb(1, 0, 10), linewidth=4)
+plot(showIndicator ? ema100 : na, color=color.rgb(236, 29, 29), linewidth=3)
+plot(showIndicator ? ema200 : na, color=color.rgb(123, 16, 16), linewidth=4)
 
  // =====================================================
 // SUPERTREND (ADDED - VISUAL ONLY)
