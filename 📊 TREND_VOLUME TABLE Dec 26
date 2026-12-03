@@ -28,10 +28,10 @@ ema10W_daily = request.security(
      ta.ema(close, 10),
      lookahead = barmerge.lookahead_off)
 
-ema21W_daily = request.security(
+ema30W_daily = request.security(
      syminfo.tickerid,
      "W",
-     ta.ema(close, 20),
+     ta.ema(close, 30),
      lookahead = barmerge.lookahead_off)
 
 // === PLOT WEEKLY EMA ON DAILY CHART ===
@@ -41,17 +41,17 @@ plot(ema10W_daily,
      color=color.rgb(212, 0, 177),
      linewidth=3)
 
-plot(ema21W_daily,
-     title="21 Week EMA",
+plot(ema30W_daily,
+     title="30 Week EMA",
      color=color.rgb(11, 11, 11),
      linewidth=3)
 
 // === WEEKLY EMA BUY FILTER ===
 ema10_w = request.security(syminfo.tickerid,"W",ta.ema(close,10))
-ema20_w = request.security(syminfo.tickerid,"W",ta.ema(close,20))
+ema30_w = request.security(syminfo.tickerid,"W",ta.ema(close,30))
 
-weeklyBuyText = ema10_w < ema20_w ? "NO BUY" : "BUY"
-weeklyBuyColor = ema10_w < ema20_w ? color.red : color.green
+weeklyBuyText = ema10_w < ema30_w ? "NO BUY" : "BUY"
+weeklyBuyColor = ema10_w < ema30_w ? color.red : color.green
 
 // === PRICE SERIES ===
 stock  = request.security(syminfo.tickerid,timeframe.period,close)
@@ -465,11 +465,11 @@ if barstate.islast
     table.cell(t,3,3,"Dist 55 EMA",text_color=color.white,bgcolor=color.rgb(243, 150, 10))
     table.cell(t,4,3,str.tostring(dist55,"#.##")+"%",text_color=color.white,bgcolor=dist55Color)
 
-    table.cell(t,3,4,"SUPER TREND",text_color=color.rgb(16, 1, 1),bgcolor=color.rgb(152, 197, 18))
+    table.cell(t,3,4,"SUPER TREND",text_color=color.rgb(16, 1, 1),bgcolor=color.rgb(240, 232, 5))
     table.cell(t,4,4,supertrendText,text_color=color.white,bgcolor=supertrendColor)
 
     // REPLACED VOL ACCUM 55 WITH WEEKLY EMA BUY FILTER
-    table.cell(t,3,8,"10W vs 20W EMA",text_color=color.white,bgcolor=color.rgb(10, 10, 10))
+    table.cell(t,3,8,"10W vs 30W EMA",text_color=color.white,bgcolor=color.rgb(10, 10, 10))
     table.cell(t,4,8,weeklyBuyText,text_color=color.white,bgcolor=weeklyBuyColor)
 
     table.cell(t,3,6,"RVOL_21",text_color=color.white,bgcolor=color.rgb(242, 134, 10))
