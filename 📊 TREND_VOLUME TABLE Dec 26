@@ -1,6 +1,6 @@
 
 // @version=6
-indicator("📊STOCK_RS_SUPERTREND_RSI", shorttitle="📊 TREND_VOLUME TABLE 01 DEC 26", overlay=true, max_labels_count=500)
+indicator("📊STOCK_RS_SUPERTREND_RSI", shorttitle="📊 TREND_VOLUME TABLE 24 DEC 26", overlay=true, max_labels_count=500)
 // 27-4-26 : 1410
 // === USER INPUTS ===
 useDateBasedRS = input.bool(true, title="Use Date for RS Calculation?")
@@ -268,7 +268,7 @@ dist21Color =
      close < ema21_d ? color.rgb(209, 24, 24) : color.new(#27d22d,0)
 
 dist55Color =
-     dist55 > 10 ? color.rgb(192, 35, 35) :
+     dist55 > 15 ? color.rgb(192, 35, 35) :
      close < ema55_d ? color.rgb(141, 7, 7) : color.new(#1b701e,0)
 
 // === IMPROVED INSTITUTIONAL ACCUMULATION ===
@@ -415,6 +415,40 @@ move52W = request.security(
      (close / close[52] - 1) * 100
 )
 
+// =====================================================
+// === WICK REJECTION COUNT (USER CONFIGURABLE) ===
+// =====================================================
+
+// USER SETTINGS
+wickLookback = input.int(5, title="Wick Rejection Lookback",
+     minval=1, maxval=50, group="Wick Rejection Settings")
+
+wickThreshold = input.float(50.0, title="Wick Rejection Threshold (%)",
+     minval=1.0, maxval=100.0, step=1.0,
+     group="Wick Rejection Settings") / 100
+
+// Measure each wick against complete candle range
+candleRange = high - low
+upperWick = high - math.max(open, close)
+lowerWick = math.min(open, close) - low
+
+// Rejection conditions
+upperWickRejection = candleRange > 0 and upperWick > candleRange * wickThreshold
+lowerWickRejection = candleRange > 0 and lowerWick > candleRange * wickThreshold
+
+// Count current candle + previous candles
+upperRejectionCount = int(math.sum(upperWickRejection ? 1 : 0, wickLookback))
+lowerRejectionCount = int(math.sum(lowerWickRejection ? 1 : 0, wickLookback))
+
+// Dashboard text
+wickRejectionText = "R: " + str.tostring(upperRejectionCount) +
+     " | G: " + str.tostring(lowerRejectionCount)
+
+wickRejectionColor =
+     upperRejectionCount > lowerRejectionCount ? color.red :
+     lowerRejectionCount > upperRejectionCount ? color.green :
+     color.gray
+
 // === DASHBOARD TABLE ===
 
 var table t = table.new(position.top_right,5,10,border_width=1)
@@ -475,8 +509,8 @@ if barstate.islast
     table.cell(t,3,6,"RVOL_21",text_color=color.white,bgcolor=color.rgb(242, 134, 10))
     table.cell(t,4,6,str.tostring(rvol,"#.##")+"%",text_color=color.white,bgcolor=rvolColor)
 
-    table.cell(t,3,7,"TREND",text_color=color.white,bgcolor=#e815e1f2)
-    table.cell(t,4,7,trendText,text_color=color.white,bgcolor=trendColor)
+    table.cell(t,3,7,"WICK REJ (5)",text_color=color.white,bgcolor=color.rgb(75,75,75))
+    table.cell(t,4,7,wickRejectionText,text_color=color.white,bgcolor=wickRejectionColor)
     table.cell(t,3,5,"52W MOVE",text_color=color.white,bgcolor=color.rgb(45,70,170))
     table.cell(t,4,5,
      str.tostring(move52W,"#.##")+"%",
